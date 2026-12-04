@@ -93,20 +93,25 @@ export default function QuotePreviewMobile({
             <p className="py-4 text-center text-sm text-gray-400">No items yet</p>
           ) : (
             <ul className="space-y-2">
-              {quote.items.map((it, i) => (
-                <li key={it.id} className="rounded-lg border border-gray-100 bg-gray-50/70 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium text-gray-800">
-                      {i + 1}. {it.productName || <span className="text-gray-400">Untitled</span>}
-                    </span>
-                    <span className="shrink-0 text-sm font-bold text-gray-900">{formatAmount(it.amount)}</span>
-                  </div>
-                  <div className="mt-1 text-[11px] text-gray-500">
-                    {it.qty || "—"}
-                    {profile.quote.showUnit && it.unit ? ` ${it.unit}` : ""} × {it.rate || "—"}
-                  </div>
-                </li>
-              ))}
+              {quote.items.map((it, i) => {
+                const disc = Number(it.discount) || 0;
+                const net = Math.max(0, (Number(it.amount) || 0) - disc);
+                return (
+                  <li key={it.id} className="rounded-lg border border-gray-100 bg-gray-50/70 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-medium text-gray-800">
+                        {i + 1}. {it.productName || <span className="text-gray-400">Untitled</span>}
+                      </span>
+                      <span className="shrink-0 text-sm font-bold text-gray-900">{formatAmount(net)}</span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-gray-500">
+                      {it.qty || "—"}
+                      {profile.quote.showUnit && it.unit ? ` ${it.unit}` : ""} × {it.rate || "—"}
+                      {profile.quote.showDiscount && disc > 0 ? ` · − ${formatAmount(disc)} disc` : ""}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {totals.freight > 0 ? (
@@ -115,6 +120,12 @@ export default function QuotePreviewMobile({
               <span className="font-bold text-gray-900">{formatAmount(totals.freight)}</span>
             </div>
           ) : null}
+          {totals.extraCharges.map((c, i) => (
+            <div key={`charge-${i}`} className="mt-2 flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50/70 p-3 text-sm">
+              <span className="font-medium text-gray-700">{c.label}</span>
+              <span className="font-bold text-gray-900">{formatAmount(c.amount)}</span>
+            </div>
+          ))}
         </div>
 
         {/* Total */}

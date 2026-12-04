@@ -31,17 +31,35 @@ export function formatAmount(n: number): string {
 }
 
 export function computeQuote(q: Quote): QuoteTotals {
+  // Each line's net = its amount minus its discount (clamped at 0 so a stray
+  // over-discount can't push a line negative). The discounts are also summed on
+  // their own so the form / preview can show a "You save" figure.
+  const discountTotal = round2(
+    q.items.reduce((sum, it) => sum + (Number(it.discount) || 0), 0),
+  );
   const itemsTotal = round2(
-    q.items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0),
+    q.items.reduce(
+      (sum, it) => sum + Math.max(0, (Number(it.amount) || 0) - (Number(it.discount) || 0)),
+      0,
+    ),
   );
   const freight = round2(Number(q.freight) || 0);
-  const total = round2(itemsTotal + freight);
+  // Editable extra charges (Transport, Packing, …) — blank-label rows dropped so
+  // what's displayed and what's summed always match. Mirrors the invoice.
+  const extraCharges = (q.extraCharges ?? [])
+    .filter((c) => c.label.trim() !== "")
+    .map((c) => ({ label: c.label.trim(), amount: round2(Number(c.amount) || 0) }));
+  const extraTotal = round2(extraCharges.reduce((sum, c) => sum + c.amount, 0));
+  const total = round2(itemsTotal + freight + extraTotal);
   const gstPercent = Number(q.gstPercent) || 0;
   const gstAmount = round2((total * gstPercent) / 100);
   const withGst = round2(total + gstAmount);
   return {
     itemsTotal,
+    discountTotal,
     freight,
+    extraCharges,
+    extraTotal,
     total,
     gstPercent,
     gstAmount,
@@ -80,8 +98,11 @@ export function quoteToBill(q: Quote, profile: CompanyProfile): Bill {
     .filter((it) => it.productName.trim() !== "" || (Number(it.amount) || 0) !== 0)
     .map((it) => {
       const amount = round2(Number(it.amount) || 0);
+      const discount = round2(Number(it.discount) || 0);
       const qn = asNumber(it.qty);
-      // Pick qty/rate so that qty × rate === amount, whatever the source text was.
+      // Pick qty/rate so that qty × rate === the gross amount, whatever the
+      // source text was; the discount carries through so the invoice's taxable
+      // (qty × rate − discount) equals the quoted net line. GST is then added.
       const qty = qn && qn > 0 ? qn : 1;
       const rate = round2(amount / qty);
       return {
@@ -91,7 +112,7 @@ export function quoteToBill(q: Quote, profile: CompanyProfile): Bill {
         qty,
         unit: it.unit || "Nos",
         rate,
-        discount: 0,
+        discount,
         gstRate,
       };
     });
@@ -104,6 +125,23 @@ export function quoteToBill(q: Quote, profile: CompanyProfile): Bill {
       qty: 1,
       unit: "Nos",
       rate: round2(Number(q.freight) || 0),
+      discount: 0,
+      gstRate,
+    });
+  }
+
+  // Extra charges (Transport, Packing, …) become taxed line items too, so the
+  // converted invoice's pre-GST base matches the quoted total and GST applies on
+  // top of everything the quotation showed.
+  for (const c of q.extraCharges ?? []) {
+    if (c.label.trim() === "") continue;
+    items.push({
+      id: crypto.randomUUID(),
+      description: c.label.trim(),
+      hsnSac: "",
+      qty: 1,
+      unit: "Nos",
+      rate: round2(Number(c.amount) || 0),
       discount: 0,
       gstRate,
     });
@@ -163,6 +201,7 @@ export function blankQuote(quoteNo: string): Quote {
     buyerAddress: "",
     items: [blankQuoteItem()],
     freight: 0,
+    extraCharges: [],
     gstPercent: 18,
     terms:
       "GST @ 18% extra on the above amount.\nBill on actual basis on the above rates.",
@@ -178,6 +217,7 @@ export function blankQuoteItem(): QuoteItem {
     qty: "1",
     unit: "Each",
     rate: "",
+    discount: 0,
     amount: 0,
   };
 }

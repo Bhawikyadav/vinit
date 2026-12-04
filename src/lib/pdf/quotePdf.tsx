@@ -50,13 +50,17 @@ function fmtDate(d: string): string {
   return Number.isNaN(dt.getTime()) ? d : dt.toLocaleDateString("en-GB");
 }
 
-// Column widths as percentages (sum 100). When Unit is hidden its share folds
-// into Product Name so the table still fills the width.
-function quoteCols(showUnit: boolean) {
-  const c = { sl: 6, name: 38, qty: 14, unit: 10, rate: 16, amount: 16 };
+// Column widths as percentages (sum 100). A hidden column folds its share into
+// Product Name so the table still fills the width.
+function quoteCols(showUnit: boolean, showDiscount: boolean) {
+  const c = { sl: 6, name: 36, qty: 12, unit: 10, rate: 14, disc: 10, amount: 12 };
   if (!showUnit) {
     c.name += c.unit;
     c.unit = 0;
+  }
+  if (!showDiscount) {
+    c.name += c.disc;
+    c.disc = 0;
   }
   return c;
 }
@@ -85,10 +89,10 @@ interface QCtx {
   showUnit: boolean;
 }
 
-// Shared, themeable quotation items table (header + rows + freight + total).
-function QItemsTable({ quote, totals, showUnit, showTotal, theme }: { quote: Quote; totals: QuoteTotals; showUnit: boolean; showTotal: boolean; theme: TableTheme }) {
-  const cols = quoteCols(showUnit);
-  const totalLabelW = pc(cols.sl + cols.name + cols.qty + cols.unit + cols.rate);
+// Shared, themeable quotation items table (header + rows + freight + charges + total).
+function QItemsTable({ quote, totals, showUnit, showDiscount, showTotal, theme }: { quote: Quote; totals: QuoteTotals; showUnit: boolean; showDiscount: boolean; showTotal: boolean; theme: TableTheme }) {
+  const cols = quoteCols(showUnit, showDiscount);
+  const totalLabelW = pc(cols.sl + cols.name + cols.qty + cols.unit + cols.rate + cols.disc);
   const cd = (ci: number, last: number) => (theme.cellDivider && ci < last ? { borderRightWidth: 1, borderRightColor: theme.cellDivider } : {});
   const head: { label: string; w: string; align: "left" | "center" | "right" }[] = [
     { label: "S.No.", w: pc(cols.sl), align: "center" },
@@ -96,6 +100,7 @@ function QItemsTable({ quote, totals, showUnit, showTotal, theme }: { quote: Quo
     { label: "Qty", w: pc(cols.qty), align: "center" },
     ...(showUnit ? [{ label: "Unit", w: pc(cols.unit), align: "center" as const }] : []),
     { label: "Rate", w: pc(cols.rate), align: "center" },
+    ...(showDiscount ? [{ label: "Disc", w: pc(cols.disc), align: "right" as const }] : []),
     { label: "Amount", w: pc(cols.amount), align: "right" },
   ];
   return (
@@ -124,13 +129,16 @@ function QItemsTable({ quote, totals, showUnit, showTotal, theme }: { quote: Quo
       {/* Items */}
       {quote.items.map((it, i) => {
         const bg = theme.zebra ? theme.zebra[i % 2] : undefined;
+        const disc = Number(it.discount) || 0;
+        const net = Math.max(0, (Number(it.amount) || 0) - disc);
         const cells = [
           { v: String(i + 1), w: pc(cols.sl), align: "center" as const },
           { v: it.productName, w: pc(cols.name), align: "left" as const },
           { v: it.qty, w: pc(cols.qty), align: "center" as const },
           ...(showUnit ? [{ v: it.unit, w: pc(cols.unit), align: "center" as const }] : []),
           { v: it.rate, w: pc(cols.rate), align: "center" as const },
-          { v: formatAmount(it.amount), w: pc(cols.amount), align: "right" as const },
+          ...(showDiscount ? [{ v: disc ? formatAmount(disc) : "—", w: pc(cols.disc), align: "right" as const }] : []),
+          { v: formatAmount(net), w: pc(cols.amount), align: "right" as const },
         ];
         return (
           <View key={it.id} style={[s.row, { minHeight: 18 }, theme.rowLine ? { borderTopWidth: 1, borderTopColor: theme.rowLine } : {}, bg ? { backgroundColor: bg } : {}]}>
@@ -142,13 +150,20 @@ function QItemsTable({ quote, totals, showUnit, showTotal, theme }: { quote: Quo
           </View>
         );
       })}
-      {/* Freight */}
+      {/* Freight (legacy) */}
       {totals.freight > 0 ? (
         <View style={[s.row, theme.rowLine ? { borderTopWidth: 1, borderTopColor: theme.rowLine } : {}]}>
           <Text style={[{ padding: 4, fontSize: 8.5, fontWeight: "bold", width: totalLabelW }]}>Freight</Text>
           <Text style={[{ padding: 4, fontSize: 8.5, width: pc(cols.amount), textAlign: "right" }]}>{formatAmount(totals.freight)}</Text>
         </View>
       ) : null}
+      {/* Extra charges (Transport, Packing, …) */}
+      {totals.extraCharges.map((c, i) => (
+        <View key={`charge-${i}`} style={[s.row, theme.rowLine ? { borderTopWidth: 1, borderTopColor: theme.rowLine } : {}]}>
+          <Text style={[{ padding: 4, fontSize: 8.5, fontWeight: "bold", width: totalLabelW }]}>{c.label}</Text>
+          <Text style={[{ padding: 4, fontSize: 8.5, width: pc(cols.amount), textAlign: "right" }]}>{formatAmount(c.amount)}</Text>
+        </View>
+      ))}
       {/* Total */}
       {showTotal ? (
         <View
@@ -261,7 +276,7 @@ function ClassicQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
       <Text style={{ marginTop: 12, fontWeight: "bold", textDecoration: "underline" }}>Sub: - {quote.subject}</Text>
       <Text style={{ marginTop: 8, fontWeight: "bold" }}>{quote.heading}</Text>
 
-      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headBg: "#000000", headColor: "#ffffff", cellDivider: GREY, rowLine: GREY, outer: GREY, totalBg: "#000000", totalColor: "#ffffff" }} />
+      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headBg: "#000000", headColor: "#ffffff", cellDivider: GREY, rowLine: GREY, outer: GREY, totalBg: "#000000", totalColor: "#ffffff" }} />
 
       {profile.quote.showTotal && (
         <Text style={{ marginTop: 6, fontSize: 8.5 }}>
@@ -328,7 +343,7 @@ function BannerQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx) 
         <Text style={{ marginTop: 12, fontWeight: "bold", color: accent }}>Sub: {quote.subject}</Text>
         <Text style={{ marginTop: 4, fontWeight: "bold" }}>{quote.heading}</Text>
 
-        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headBg: accent, headColor: onAccent, rowLine: "#e5e7eb", zebra: ["#ffffff", tint(accent, 0.96)], totalBg: accent, totalColor: onAccent }} />
+        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headBg: accent, headColor: onAccent, rowLine: "#e5e7eb", zebra: ["#ffffff", tint(accent, 0.96)], totalBg: accent, totalColor: onAccent }} />
 
         {profile.quote.showTotal && (
           <Text style={{ marginTop: 6, fontSize: 8.5 }}>
@@ -411,7 +426,7 @@ function MinimalQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
       <Text style={{ marginTop: 12, fontWeight: "bold" }}>{quote.subject}</Text>
       <Text style={{ marginTop: 2, color: GREY }}>{quote.heading}</Text>
 
-      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headColor: GREY, headUpper: true, headBorderBottom: { w: 1, color: DARK }, rowLine: hair, totalBorderTop: { w: 1, color: DARK } }} />
+      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headColor: GREY, headUpper: true, headBorderBottom: { w: 1, color: DARK }, rowLine: hair, totalBorderTop: { w: 1, color: DARK } }} />
 
       {profile.quote.showTotal && <Text style={{ marginTop: 8, color: GREY }}>{totals.amountInWords}</Text>}
 
@@ -491,7 +506,7 @@ function SidebarQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
         <Text style={{ marginTop: 10, fontWeight: "bold" }}>Sub: {quote.subject}</Text>
         <Text style={{ marginTop: 2, color: MUTED }}>{quote.heading}</Text>
 
-        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headColor: accent, headUpper: true, headBorderBottom: { w: 1.5, color: accent }, rowLine: "#e5e7eb", totalBg: grandBg }} />
+        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headColor: accent, headUpper: true, headBorderBottom: { w: 1.5, color: accent }, rowLine: "#e5e7eb", totalBg: grandBg }} />
 
         {profile.quote.showTotal && (
           <Text style={{ marginTop: 8, color: MUTED }}>
@@ -557,7 +572,7 @@ function PremiumQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
         <Text style={{ marginTop: 12, fontWeight: "bold" }}>Sub: {quote.subject}</Text>
         <Text style={{ marginTop: 2, color: MUTED }}>{quote.heading}</Text>
 
-        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headBg: SLATE, headColor: "#ffffff", headUpper: true, rowLine: "#e5e7eb", totalBg: SLATE, totalColor: "#ffffff" }} />
+        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headBg: SLATE, headColor: "#ffffff", headUpper: true, rowLine: "#e5e7eb", totalBg: SLATE, totalColor: "#ffffff" }} />
 
         {profile.quote.showTotal && (
           <Text style={{ marginTop: 8, color: MUTED }}>

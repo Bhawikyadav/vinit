@@ -28,10 +28,10 @@ export interface InvoiceDisplay {
   name: NameStyle; // company-name heading styling on the invoice
 }
 
-// What to show / hide on a printed QUOTATION ("Quotation" tab in Settings). A
-// quotation has no discount column, so that toggle is absent here.
+// What to show / hide on a printed QUOTATION ("Quotation" tab in Settings).
 export interface QuoteDisplay {
   showUnit: boolean; // the Unit column
+  showDiscount: boolean; // the Disc column (per-line discount, ₹ off before the amount)
   showTotal: boolean; // the grand Total row at the foot of the items table
   showSignature: boolean; // the uploaded signature / stamp image
   showBankDetails: boolean; // print the Bank Details block (off by default)
@@ -212,7 +212,8 @@ export interface QuoteItem {
   qty: string; // free text: "20" or "As per requirement"
   unit: string;
   rate: string; // free text: "7600" or "750/mtr"
-  amount: number; // ₹ for this line (pre-GST)
+  discount?: number; // flat ₹ off this line, subtracted from `amount` (optional; absent/0 = none)
+  amount: number; // ₹ gross for this line (pre-GST, before the discount above)
 }
 
 export interface Quote {
@@ -225,7 +226,12 @@ export interface Quote {
   buyerName: string; // M/s …
   buyerAddress: string; // multi-line
   items: QuoteItem[];
-  freight: number; // shown as its own row before the total
+  freight: number; // legacy single freight row — kept so older quotes stay valid; new quotes use extraCharges
+  // Editable extra charge / adjustment rows shown before the total (e.g.
+  // Transport Charges, Packing). Optional so older saved quotes stay valid.
+  // Added to the quotation total; a minus amount acts as a deduction. Mirrors
+  // the invoice's ExtraCharge rows.
+  extraCharges?: ExtraCharge[];
   gstPercent: number; // used for the "GST % extra" note + invoice conversion (not added to the shown total)
   terms: string; // multi-line, one term per line
   // Snapshot of the template/accent used when this quote was created, so a past
@@ -238,9 +244,14 @@ export interface Quote {
 }
 
 export interface QuoteTotals {
-  itemsTotal: number; // sum of item amounts
+  itemsTotal: number; // sum of net line amounts (each item's amount − its discount)
+  discountTotal: number; // sum of the per-line discounts (0 when none)
   freight: number;
-  total: number; // itemsTotal + freight — the pre-GST figure shown on the quote
+  // Resolved extra-charge rows for display: only those with a non-blank label,
+  // in order, amounts rounded. `extraTotal` is their sum. Empty / 0 when none.
+  extraCharges: { label: string; amount: number }[];
+  extraTotal: number;
+  total: number; // itemsTotal + freight + extraTotal — the pre-GST figure shown on the quote
   gstPercent: number;
   gstAmount: number; // form-only hint, never printed on the quote
   withGst: number; // form-only hint

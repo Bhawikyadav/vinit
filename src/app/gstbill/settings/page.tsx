@@ -129,10 +129,11 @@ function sampleQuote(profile: CompanyProfile): Quote {
     buyerName: "Acme Traders",
     buyerAddress: "12 MG Road, Jaipur",
     items: [
-      { id: "1", productName: "Sample item A", qty: "10", unit: "Nos", rate: "750", amount: 7500 },
-      { id: "2", productName: "Sample item B", qty: "5", unit: "Nos", rate: "1200", amount: 6000 },
+      { id: "1", productName: "Sample item A", qty: "10", unit: "Nos", rate: "750", discount: 0, amount: 7500 },
+      { id: "2", productName: "Sample item B", qty: "5", unit: "Nos", rate: "1200", discount: 500, amount: 6000 },
     ],
     freight: 0,
+    extraCharges: [{ id: "c1", label: "Transport Charges", amount: 300 }],
     gstPercent: 18,
     terms: "GST @ 18% extra on the above amount.\nBill on actual basis on the above rates.",
     createdAt: "",
@@ -431,8 +432,9 @@ export default function SettingsPage() {
                     ))}
                   </div>
                   <p className="mt-2 text-xs text-muted">
-                    A quotation isn’t a GST tax invoice, so it has no discount or tax column. Brand colour, logo and company
-                    details are shared with the invoice.
+                    A quotation isn’t a GST tax invoice — GST is noted as “extra”, not added in the line math. Brand colour,
+                    logo and company details are shared with the invoice. Extra charges (Transport, Packing…) are added on the
+                    quotation form itself.
                   </p>
                 </div>
 
@@ -443,6 +445,12 @@ export default function SettingsPage() {
                   <h3 className="mb-2 text-sm font-medium text-ink">Show on the quotation</h3>
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-2">
                     <Toggle label="Unit column" checked={profile.quote.showUnit} onChange={(v) => patchQuote({ showUnit: v })} />
+                    <Toggle
+                      label="Discount column"
+                      hint="A per-item “Disc” column, ₹ off before the amount"
+                      checked={profile.quote.showDiscount}
+                      onChange={(v) => patchQuote({ showDiscount: v })}
+                    />
                     <Toggle
                       label="Total amount"
                       hint="The grand total row at the foot of the table"
