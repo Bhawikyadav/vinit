@@ -32,15 +32,23 @@ interface TableTheme {
   totalBorderTop?: string;
 }
 
-function QItemsTable({ quote, totals, showUnit, showTotal, theme }: { quote: Quote; totals: QuoteTotals; showUnit: boolean; showTotal: boolean; theme: TableTheme }) {
-  const totalSpan = showUnit ? 5 : 4;
-  const emptySpan = showUnit ? 6 : 5;
+function QItemsTable({ quote, totals, showUnit, showDiscount, showTotal, theme }: { quote: Quote; totals: QuoteTotals; showUnit: boolean; showDiscount: boolean; showTotal: boolean; theme: TableTheme }) {
+  const colCount = 5 + (showUnit ? 1 : 0) + (showDiscount ? 1 : 0);
+  const emptySpan = colCount;
+  const totalSpan = colCount - 1; // everything but the Amount column
   const grid = theme.gridBorder ? { border: `1px solid ${theme.gridBorder}` } : undefined;
   const upper = theme.headUpper ? "uppercase tracking-wide text-[8px]" : "";
   const rowTop = theme.rowLine ? `1px solid ${theme.rowLine}` : undefined;
   const tdStyle = grid ?? { borderTop: rowTop };
   const th = (label: string, align: string) => (
     <th className={`p-1 font-bold ${align} ${upper}`} style={grid ?? { borderBottom: theme.headBorderBottom }}>{label}</th>
+  );
+  // A full-width label + amount line (freight, extra charges) spanning the table.
+  const spanRow = (key: string, label: string, amount: number) => (
+    <tr key={key}>
+      <td className="p-1 font-medium" colSpan={totalSpan} style={tdStyle}>{label}</td>
+      <td className="p-1 text-right" style={tdStyle}>{formatAmount(amount)}</td>
+    </tr>
   );
   return (
     <table className="mt-2 w-full border-collapse text-[10px]" style={{ border: theme.outer ? `1px solid ${theme.outer}` : undefined }}>
@@ -51,6 +59,7 @@ function QItemsTable({ quote, totals, showUnit, showTotal, theme }: { quote: Quo
           {th("Qty", "text-center")}
           {showUnit && th("Unit", "text-center")}
           {th("Rate", "text-center")}
+          {showDiscount && th("Disc", "text-right")}
           {th("Amount", "text-right")}
         </tr>
       </thead>
@@ -60,23 +69,24 @@ function QItemsTable({ quote, totals, showUnit, showTotal, theme }: { quote: Quo
             <td colSpan={emptySpan} className="p-3 text-center text-gray-400" style={grid}>No items yet</td>
           </tr>
         ) : (
-          quote.items.map((it, i) => (
-            <tr key={it.id} className="align-top" style={{ backgroundColor: theme.zebra ? theme.zebra[i % 2] : undefined }}>
-              <td className="p-1 text-center" style={tdStyle}>{i + 1}</td>
-              <td className="p-1 font-medium" style={tdStyle}>{it.productName}</td>
-              <td className="p-1 text-center" style={tdStyle}>{it.qty}</td>
-              {showUnit && <td className="p-1 text-center" style={tdStyle}>{it.unit}</td>}
-              <td className="p-1 text-center" style={tdStyle}>{it.rate}</td>
-              <td className="p-1 text-right" style={tdStyle}>{formatAmount(it.amount)}</td>
-            </tr>
-          ))
+          quote.items.map((it, i) => {
+            const disc = Number(it.discount) || 0;
+            const net = Math.max(0, (Number(it.amount) || 0) - disc);
+            return (
+              <tr key={it.id} className="align-top" style={{ backgroundColor: theme.zebra ? theme.zebra[i % 2] : undefined }}>
+                <td className="p-1 text-center" style={tdStyle}>{i + 1}</td>
+                <td className="p-1 font-medium" style={tdStyle}>{it.productName}</td>
+                <td className="p-1 text-center" style={tdStyle}>{it.qty}</td>
+                {showUnit && <td className="p-1 text-center" style={tdStyle}>{it.unit}</td>}
+                <td className="p-1 text-center" style={tdStyle}>{it.rate}</td>
+                {showDiscount && <td className="p-1 text-right" style={tdStyle}>{disc ? formatAmount(disc) : "—"}</td>}
+                <td className="p-1 text-right" style={tdStyle}>{formatAmount(net)}</td>
+              </tr>
+            );
+          })
         )}
-        {totals.freight > 0 && (
-          <tr>
-            <td className="p-1 font-medium" colSpan={totalSpan} style={tdStyle}>Freight</td>
-            <td className="p-1 text-right" style={tdStyle}>{formatAmount(totals.freight)}</td>
-          </tr>
-        )}
+        {totals.freight > 0 && spanRow("freight", "Freight", totals.freight)}
+        {totals.extraCharges.map((c, i) => spanRow(`charge-${i}`, c.label, c.amount))}
         {showTotal && (
           <tr className="font-bold" style={{ backgroundColor: theme.totalBg, color: theme.totalColor }}>
             <td className="p-1" colSpan={totalSpan} style={grid ?? { borderTop: theme.totalBorderTop ?? rowTop }}>Total</td>
@@ -193,7 +203,7 @@ function ClassicQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
       <p className="mt-4 font-bold underline">Sub: - {quote.subject}</p>
       <p className="mt-3 font-bold">{quote.heading}</p>
 
-      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headBg: "#000", headColor: "#fff", gridBorder: GREY, outer: GREY, totalBg: "#000", totalColor: "#fff" }} />
+      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headBg: "#000", headColor: "#fff", gridBorder: GREY, outer: GREY, totalBg: "#000", totalColor: "#fff" }} />
 
       {profile.quote.showTotal && <p className="mt-2 text-[10px]"><span className="font-semibold">Amount in words:</span> {totals.amountInWords}</p>}
 
@@ -247,7 +257,7 @@ function BannerQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx) 
         <p className="mt-3 font-bold" style={{ color: accent }}>Sub: {quote.subject}</p>
         <p className="mt-1 font-bold">{quote.heading}</p>
 
-        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headBg: accent, headColor: onAccent, rowLine: "#e5e7eb", zebra: ["#ffffff", tint(accent, 0.96)], totalBg: accent, totalColor: onAccent }} />
+        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headBg: accent, headColor: onAccent, rowLine: "#e5e7eb", zebra: ["#ffffff", tint(accent, 0.96)], totalBg: accent, totalColor: onAccent }} />
 
         {profile.quote.showTotal && <p className="mt-2 text-[10px]"><span className="font-semibold">Amount in words:</span> {totals.amountInWords}</p>}
 
@@ -307,7 +317,7 @@ function MinimalQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
       <p className="mt-3 font-bold">{quote.subject}</p>
       <p className="mt-0.5 text-gray-500">{quote.heading}</p>
 
-      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headColor: GREY, headUpper: true, headBorderBottom: `1px solid ${DARK}`, rowLine: hair, totalBorderTop: `1px solid ${DARK}` }} />
+      <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headColor: GREY, headUpper: true, headBorderBottom: `1px solid ${DARK}`, rowLine: hair, totalBorderTop: `1px solid ${DARK}` }} />
 
       {profile.quote.showTotal && <p className="mt-2 text-gray-500">{totals.amountInWords}</p>}
 
@@ -380,7 +390,7 @@ function SidebarQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
         <p className="mt-2.5 font-bold">Sub: {quote.subject}</p>
         <p className="mt-0.5 text-gray-600">{quote.heading}</p>
 
-        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headColor: accent, headUpper: true, headBorderBottom: `1.5px solid ${accent}`, rowLine: "#e5e7eb", totalBg: grandBg }} />
+        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headColor: accent, headUpper: true, headBorderBottom: `1.5px solid ${accent}`, rowLine: "#e5e7eb", totalBg: grandBg }} />
 
         {profile.quote.showTotal && <p className="mt-2 text-gray-600"><span className="font-semibold">In words: </span>{totals.amountInWords}</p>}
 
@@ -434,7 +444,7 @@ function PremiumQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
         <p className="mt-3 font-bold">Sub: {quote.subject}</p>
         <p className="mt-0.5 text-gray-500">{quote.heading}</p>
 
-        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showTotal={profile.quote.showTotal} theme={{ headBg: SLATE, headColor: "#fff", headUpper: true, rowLine: "#e5e7eb", totalBg: SLATE, totalColor: "#fff" }} />
+        <QItemsTable quote={quote} totals={totals} showUnit={showUnit} showDiscount={profile.quote.showDiscount} showTotal={profile.quote.showTotal} theme={{ headBg: SLATE, headColor: "#fff", headUpper: true, rowLine: "#e5e7eb", totalBg: SLATE, totalColor: "#fff" }} />
 
         {profile.quote.showTotal && <p className="mt-2 text-gray-500"><span className="font-semibold">Amount in words:</span> {totals.amountInWords}</p>}
 

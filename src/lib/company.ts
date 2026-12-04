@@ -46,6 +46,7 @@ export const DEFAULT_PROFILE: CompanyProfile = {
   },
   quote: {
     showUnit: true,
+    showDiscount: true,
     showTotal: true,
     showSignature: true,
     showBankDetails: false,
@@ -97,6 +98,7 @@ export const VM_PROFILE: CompanyProfile = {
   },
   quote: {
     showUnit: true,
+    showDiscount: true,
     showTotal: true,
     showSignature: true,
     showBankDetails: false,
