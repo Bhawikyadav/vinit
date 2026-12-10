@@ -9,8 +9,9 @@
 import { useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/ui/PageHeader";
 import Button, { buttonStyles } from "@/components/ui/Button";
-import { Field, Input, Select } from "@/components/ui/controls";
+import { Field, Input, Select, controlBase } from "@/components/ui/controls";
 import { IconPlus, IconBox, IconClose, IconUpload } from "@/components/dashboard/icons";
+import HsnInput from "@/components/HsnInput";
 import ProductBulkUpload from "@/components/ProductBulkUpload";
 import { blankProduct } from "@/lib/product";
 import { getAllProducts, saveProduct, deleteProduct } from "@/lib/productStorage";
@@ -264,9 +265,7 @@ export default function ProductsPage() {
                   <Input value={editing.name} onChange={(e) => patchEdit({ name: e.target.value })} placeholder="e.g. Fire Extinguisher ABC 6kg" autoFocus />
                 </Field>
               </div>
-              <Field label="HSN / SAC">
-                <Input value={editing.hsnSac} onChange={(e) => patchEdit({ hsnSac: e.target.value })} placeholder="Optional" className="font-mono" />
-              </Field>
+              <HsnInput label="HSN / SAC" value={editing.hsnSac} onChange={(v) => patchEdit({ hsnSac: v })} inputClassName={controlBase} />
               <Field label="Unit">
                 <Input value={editing.unit} onChange={(e) => patchEdit({ unit: e.target.value })} placeholder="Nos" />
               </Field>
@@ -334,9 +333,7 @@ export default function ProductsPage() {
                         <Input value={d.name} onChange={(e) => patchDraft(d.id, { name: e.target.value })} placeholder="e.g. Fire Extinguisher ABC 6kg" autoFocus={i === drafts.length - 1} />
                       </Field>
                     </div>
-                    <Field label="HSN / SAC">
-                      <Input value={d.hsnSac} onChange={(e) => patchDraft(d.id, { hsnSac: e.target.value })} placeholder="Optional" className="font-mono" />
-                    </Field>
+                    <HsnInput label="HSN / SAC" value={d.hsnSac} onChange={(v) => patchDraft(d.id, { hsnSac: v })} inputClassName={controlBase} />
                     <Field label="Unit">
                       <Input value={d.unit} onChange={(e) => patchDraft(d.id, { unit: e.target.value })} placeholder="Nos" />
                     </Field>

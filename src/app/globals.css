@@ -341,6 +341,25 @@ summary {
   }
 }
 
+/* ---- Centred modal: fade + small scale/lift (+ backdrop fade) ----
+   Used by the e-way bill export dialog. Reuses bm-backdrop-in for the scrim and
+   the same reduced-motion gating as the drawer: reduced-motion users get the
+   panel in place with no scale or lift. */
+@keyframes bm-modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bm-modal-pop {
+    animation: bm-modal-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-modal-pop {
+    animation: bm-backdrop-in 160ms ease both;
+  }
+}
+
 /* ---- Follow-ups panel: row entrance (stagger) + Done collapse ----
    Entrance: each reminder row lifts + fades in, a 55ms-per-row cascade set via an
    inline animation-delay. Exit: the actioned row fades, slides right and collapses

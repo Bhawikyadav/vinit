@@ -39,6 +39,32 @@ export function isLikelyGstin(gstin: string): boolean {
   return GSTIN_RE.test(normalizeGstin(gstin));
 }
 
+// The 36 code points used by the GSTIN check-digit algorithm, in value order:
+// '0'..'9' = 0..9, 'A'..'Z' = 10..35. Index in this string IS the code point.
+const GSTN_CODEPOINTS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+// A STRONGER test than isLikelyGstin: verifies the 15th character is the correct
+// mod-36 check digit of the first 14 (the official GSTN algorithm). This catches
+// typos a plain format match can't — e.g. a transposed or wrong character. Use it
+// to decide whether a GSTIN is worth an online lookup; still never to block saving
+// (a brand-new registration could, in theory, be entered before our data knows it).
+export function isValidGstin(gstin: string): boolean {
+  const g = normalizeGstin(gstin);
+  if (!GSTIN_RE.test(g)) return false;
+  const mod = GSTN_CODEPOINTS.length; // 36
+  let factor = 2;
+  let sum = 0;
+  // Walk the first 14 characters right-to-left, weighting 2,1,2,1,…
+  for (let i = 12; i >= 0; i--) {
+    const cp = GSTN_CODEPOINTS.indexOf(g[i]);
+    const d = factor * cp;
+    factor = factor === 2 ? 1 : 2;
+    sum += Math.floor(d / mod) + (d % mod);
+  }
+  const check = GSTN_CODEPOINTS[(mod - (sum % mod)) % mod];
+  return check === g[14];
+}
+
 // The GST state code is the first two digits of a GSTIN. Returns "" when the
 // prefix isn't a state code we recognise.
 export function gstinStateCode(gstin: string): string {

@@ -10,8 +10,14 @@ import InvoicePreview from "@/components/InvoicePreview";
 import InvoicePreviewMobile from "@/components/InvoicePreviewMobile";
 import PartyAutocomplete from "@/components/PartyAutocomplete";
 import ProductAutocomplete from "@/components/ProductAutocomplete";
+import EwayBillModal from "@/components/eway/EwayBillModal";
+import GstinLookupButton from "@/components/GstinLookupButton";
+import PincodeField from "@/components/PincodeField";
+import HsnInput from "@/components/HsnInput";
 import { computeBill, nextInvoiceNo } from "@/lib/gst";
-import { partyFromCustomer } from "@/lib/customer";
+import { partyFromCustomer, normalizeGstin } from "@/lib/customer";
+import type { GstinDetails } from "@/lib/gstinLookup";
+import type { PincodeResult } from "@/lib/pincode";
 import { addToDate, formatFollowDate, relativeDayLabel, followUpUrgency } from "@/lib/followup";
 import { STATES } from "@/lib/states";
 import { getAllBills, getBill, saveBill, getProfile, isCloud } from "@/lib/storage";
@@ -146,6 +152,7 @@ function GstBillInner() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [showFull, setShowFull] = useState(false);
+  const [showEway, setShowEway] = useState(false);
   // Which date the follow-up quick-offsets count from (invoice date or due date).
   const [remindBase, setRemindBase] = useState<"invoice" | "due">("invoice");
 
@@ -191,6 +198,26 @@ function GstBillInner() {
   const patch = (p: Partial<Bill>) => setBill({ ...bill, ...p });
   const patchParty = (key: "billTo" | "shipTo", p: Partial<Party>) =>
     setBill({ ...bill, [key]: { ...bill[key], ...p } });
+  // Fill a party from an online GST lookup: keep anything already typed
+  // (name/address), only fill blanks, but always trust the official state code.
+  const fillPartyFromGstin = (key: "billTo" | "shipTo", d: GstinDetails) => {
+    const cur = bill[key];
+    patchParty(key, {
+      gstin: normalizeGstin(d.gstin),
+      stateCode: d.stateCode || cur.stateCode,
+      ...(cur.name.trim() ? {} : { name: d.tradeName || d.legalName }),
+      ...(cur.address.trim() ? {} : { address: d.address }),
+    });
+  };
+  // Fill a party's state (and a blank address) from a resolved PIN code.
+  const fillPartyFromPincode = (key: "billTo" | "shipTo", r: PincodeResult) => {
+    const cur = bill[key];
+    const line = [r.district, r.state].filter(Boolean).join(", ") + (r.pincode ? ` - ${r.pincode}` : "");
+    patchParty(key, {
+      stateCode: r.stateCode || cur.stateCode,
+      ...(cur.address.trim() ? {} : { address: line }),
+    });
+  };
   const patchItem = (id: string, p: Partial<LineItem>) =>
     setBill({ ...bill, items: bill.items.map((it) => (it.id === id ? { ...it, ...p } : it)) });
   const addItem = () => setBill({ ...bill, items: [...bill.items, blankItem()] });
@@ -268,6 +295,7 @@ function GstBillInner() {
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={save} disabled={busy}>Save</Button>
+            <Button variant="secondary" size="sm" onClick={() => setShowEway(true)} disabled={busy}>E-way bill</Button>
             <Button variant="primary" size="sm" onClick={downloadPdf} disabled={busy}>Download PDF</Button>
           </>
         }
@@ -318,8 +346,12 @@ function GstBillInner() {
               <div className="sm:col-span-2">
                 <Text label="Address line 2 (optional)" value={bill.billTo.addressLine2 ?? ""} onChange={(v) => patchParty("billTo", { addressLine2: v })} />
               </div>
-              <Text label="GSTIN / UIN" value={bill.billTo.gstin} onChange={(v) => patchParty("billTo", { gstin: v.toUpperCase() })} />
+              <div>
+                <Text label="GSTIN / UIN" value={bill.billTo.gstin} onChange={(v) => patchParty("billTo", { gstin: v.toUpperCase() })} />
+                <GstinLookupButton gstin={bill.billTo.gstin} onResult={(d) => fillPartyFromGstin("billTo", d)} />
+              </div>
               <StateSelect label="State & Code" value={bill.billTo.stateCode} onChange={(v) => patchParty("billTo", { stateCode: v })} />
+              <PincodeField inputClassName={inputCls} onResolved={(r) => fillPartyFromPincode("billTo", r)} />
             </div>
           </section>
 
@@ -355,8 +387,12 @@ function GstBillInner() {
                 <div className="sm:col-span-2">
                   <Text label="Address line 2 (optional)" value={bill.shipTo.addressLine2 ?? ""} onChange={(v) => patchParty("shipTo", { addressLine2: v })} />
                 </div>
-                <Text label="GSTIN / UIN" value={bill.shipTo.gstin} onChange={(v) => patchParty("shipTo", { gstin: v.toUpperCase() })} />
+                <div>
+                  <Text label="GSTIN / UIN" value={bill.shipTo.gstin} onChange={(v) => patchParty("shipTo", { gstin: v.toUpperCase() })} />
+                  <GstinLookupButton gstin={bill.shipTo.gstin} onResult={(d) => fillPartyFromGstin("shipTo", d)} />
+                </div>
                 <StateSelect label="State & Code" value={bill.shipTo.stateCode} onChange={(v) => patchParty("shipTo", { stateCode: v })} />
+                <PincodeField inputClassName={inputCls} onResolved={(r) => fillPartyFromPincode("shipTo", r)} />
               </div>
             )}
           </section>
@@ -402,7 +438,7 @@ function GstBillInner() {
                         placeholder="Type to search saved products…"
                       />
                     </div>
-                    <Text label="HSN/SAC" value={it.hsnSac} onChange={(v) => patchItem(it.id, { hsnSac: v })} />
+                    <HsnInput value={it.hsnSac} onChange={(v) => patchItem(it.id, { hsnSac: v })} inputClassName={inputCls} />
                     <Text label="Qty" type="number" value={String(it.qty)} onChange={(v) => patchItem(it.id, { qty: Number(v) })} />
                     {profile.invoice.showUnit && (
                       <label className="block">
@@ -664,6 +700,17 @@ function GstBillInner() {
             </p>
           </div>
         </div>
+      )}
+
+      {/* E-way bill JSON export */}
+      {showEway && (
+        <EwayBillModal
+          bill={bill}
+          totals={totals}
+          profile={profile}
+          onClose={() => setShowEway(false)}
+          onStatus={setStatus}
+        />
       )}
     </>
   );

@@ -10,9 +10,14 @@ import PageHeader from "@/components/ui/PageHeader";
 import Button, { buttonStyles } from "@/components/ui/Button";
 import { Field, Input, Textarea, Select } from "@/components/ui/controls";
 import { IconPlus, IconUsers, IconClose } from "@/components/dashboard/icons";
-import { blankCustomer, gstinStateCode, isLikelyGstin, normalizeGstin } from "@/lib/customer";
+import { blankCustomer, gstinStateCode, isLikelyGstin, isValidGstin, normalizeGstin } from "@/lib/customer";
 import { getAllCustomers, saveCustomer, deleteCustomer } from "@/lib/customerStorage";
 import { STATES, stateName } from "@/lib/states";
+import GstinLookupButton from "@/components/GstinLookupButton";
+import PincodeField from "@/components/PincodeField";
+import { controlBase } from "@/components/ui/controls";
+import type { GstinDetails } from "@/lib/gstinLookup";
+import type { PincodeResult } from "@/lib/pincode";
 import type { Customer } from "@/lib/types";
 
 export default function CustomersPage() {
@@ -71,6 +76,26 @@ export default function CustomersPage() {
     patchEdit({ gstin, ...(derived && !editing?.stateCode ? { stateCode: derived } : {}) });
   }
 
+  // Fill the form from an online GST lookup. Keep anything the user already typed
+  // (name/address) — only fill blanks — but always trust the official state code.
+  function onGstinFetched(d: GstinDetails) {
+    patchEdit({
+      gstin: normalizeGstin(d.gstin),
+      stateCode: d.stateCode || editing?.stateCode || "",
+      ...(editing?.name.trim() ? {} : { name: d.tradeName || d.legalName }),
+      ...(editing?.address.trim() ? {} : { address: d.address }),
+    });
+  }
+
+  // Fill state (and a blank address) from a resolved PIN code.
+  function onPincodeResolved(r: PincodeResult) {
+    const line = [r.district, r.state].filter(Boolean).join(", ") + (r.pincode ? ` - ${r.pincode}` : "");
+    patchEdit({
+      stateCode: r.stateCode || editing?.stateCode || "",
+      ...(editing?.address.trim() ? {} : { address: line }),
+    });
+  }
+
   async function saveEditing() {
     if (!editing || !editing.name.trim()) return;
     setSaving(true);
@@ -97,7 +122,13 @@ export default function CustomersPage() {
     }
   }
 
-  const gstinWarn = !!editing && editing.gstin.trim() !== "" && !isLikelyGstin(editing.gstin);
+  const gstinHint = !editing || !editing.gstin.trim()
+    ? undefined
+    : !isLikelyGstin(editing.gstin)
+      ? "Doesn't look like a 15-character GSTIN."
+      : !isValidGstin(editing.gstin)
+        ? "Check digit doesn't match — please re-check."
+        : undefined;
 
   return (
     <>
@@ -219,8 +250,9 @@ export default function CustomersPage() {
                   <Input value={editing.name} onChange={(e) => patchEdit({ name: e.target.value })} placeholder="M/s Example Traders" autoFocus />
                 </Field>
               </div>
-              <Field label="GSTIN / UIN" hint={gstinWarn ? "Doesn't look like a 15-character GSTIN." : undefined}>
+              <Field label="GSTIN / UIN" hint={gstinHint}>
                 <Input value={editing.gstin} onChange={(e) => onGstinChange(e.target.value)} placeholder="08ABCDE1234F1Z5" className="font-mono" />
+                <GstinLookupButton gstin={editing.gstin} onResult={onGstinFetched} />
               </Field>
               <Field label="State & Code">
                 <Select value={editing.stateCode} onChange={(e) => patchEdit({ stateCode: e.target.value })}>
@@ -232,6 +264,7 @@ export default function CustomersPage() {
                   ))}
                 </Select>
               </Field>
+              <PincodeField inputClassName={controlBase} onResolved={onPincodeResolved} />
               <Field label="Phone">
                 <Input type="tel" value={editing.phone} onChange={(e) => patchEdit({ phone: e.target.value })} placeholder="Optional" />
               </Field>
