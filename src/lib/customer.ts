@@ -55,7 +55,7 @@ export function isValidGstin(gstin: string): boolean {
   let factor = 2;
   let sum = 0;
   // Walk the first 14 characters right-to-left, weighting 2,1,2,1,…
-  for (let i = 12; i >= 0; i--) {
+  for (let i = 13; i >= 0; i--) {
     const cp = GSTN_CODEPOINTS.indexOf(g[i]);
     const d = factor * cp;
     factor = factor === 2 ? 1 : 2;
