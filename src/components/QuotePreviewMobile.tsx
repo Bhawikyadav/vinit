@@ -3,7 +3,7 @@
 // the A4 version is used on desktop and for the printed / PDF copy.
 // A quotation shows NO GST in the line math — the total is pre-tax.
 
-import { formatAmount, termLines } from "@/lib/quote";
+import { formatAmount, hasSubItems, termLines } from "@/lib/quote";
 import { contrastText, tint } from "@/lib/templates";
 import { nameCss } from "@/lib/nameStyle";
 import type { CompanyProfile, Quote, QuoteTotals } from "@/lib/types";
@@ -94,6 +94,36 @@ export default function QuotePreviewMobile({
           ) : (
             <ul className="space-y-2">
               {quote.items.map((it, i) => {
+                // Heading item with sub-points: title, then an indented list of
+                // priced sub-lines.
+                if (hasSubItems(it)) {
+                  return (
+                    <li key={it.id} className="rounded-lg border border-gray-100 bg-gray-50/70 p-3">
+                      <p className="text-sm font-semibold text-gray-800">
+                        {i + 1}. {it.productName || <span className="text-gray-400">Untitled</span>}
+                      </p>
+                      <ul className="mt-2 space-y-1.5">
+                        {it.subItems!.map((su) => {
+                          const sdisc = Number(su.discount) || 0;
+                          const snet = Math.max(0, (Number(su.amount) || 0) - sdisc);
+                          return (
+                            <li key={su.id} className="flex items-start justify-between gap-2 border-l-2 border-gray-200 pl-2">
+                              <span className="text-[13px] text-gray-700">
+                                • {su.productName || <span className="text-gray-400">Untitled</span>}
+                                <span className="block text-[11px] text-gray-500">
+                                  {su.qty || "—"}
+                                  {profile.quote.showUnit && su.unit ? ` ${su.unit}` : ""} × {su.rate || "—"}
+                                  {profile.quote.showDiscount && sdisc > 0 ? ` · − ${formatAmount(sdisc)} disc` : ""}
+                                </span>
+                              </span>
+                              <span className="shrink-0 text-[13px] font-semibold text-gray-900">{formatAmount(snet)}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </li>
+                  );
+                }
                 const disc = Number(it.discount) || 0;
                 const net = Math.max(0, (Number(it.amount) || 0) - disc);
                 return (

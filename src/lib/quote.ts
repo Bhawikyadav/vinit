@@ -30,19 +30,41 @@ export function formatAmount(n: number): string {
   });
 }
 
+// Net ₹ for a single line = its gross amount minus its discount, never below 0.
+export function lineNet(it: { amount?: number; discount?: number }): number {
+  return Math.max(0, (Number(it.amount) || 0) - (Number(it.discount) || 0));
+}
+
+// Does this item carry sub-points? A heading item with one or more sub-lines.
+export function hasSubItems(it: QuoteItem): boolean {
+  return Array.isArray(it.subItems) && it.subItems.length > 0;
+}
+
+// Total ₹ for a top-level item: when it is a heading with sub-points, the sum of
+// its sub-lines' nets; otherwise its own net line. Used by the form, the
+// previews and the PDF so the number shown for a group always matches its rows.
+export function itemTotal(it: QuoteItem): number {
+  if (hasSubItems(it)) {
+    return round2(it.subItems!.reduce((sum, su) => sum + lineNet(su), 0));
+  }
+  return lineNet(it);
+}
+
 export function computeQuote(q: Quote): QuoteTotals {
   // Each line's net = its amount minus its discount (clamped at 0 so a stray
   // over-discount can't push a line negative). The discounts are also summed on
   // their own so the form / preview can show a "You save" figure.
   const discountTotal = round2(
-    q.items.reduce((sum, it) => sum + (Number(it.discount) || 0), 0),
+    q.items.reduce((sum, it) => {
+      // Discounts live on the priced lines: the sub-points of a heading item, or
+      // the item itself when it has none.
+      if (hasSubItems(it)) {
+        return sum + it.subItems!.reduce((s, su) => s + (Number(su.discount) || 0), 0);
+      }
+      return sum + (Number(it.discount) || 0);
+    }, 0),
   );
-  const itemsTotal = round2(
-    q.items.reduce(
-      (sum, it) => sum + Math.max(0, (Number(it.amount) || 0) - (Number(it.discount) || 0)),
-      0,
-    ),
-  );
+  const itemsTotal = round2(q.items.reduce((sum, it) => sum + itemTotal(it), 0));
   const freight = round2(Number(q.freight) || 0);
   // Editable extra charges (Transport, Packing, …) — blank-label rows dropped so
   // what's displayed and what's summed always match. Mirrors the invoice.
@@ -94,28 +116,46 @@ export function quoteToBill(q: Quote, profile: CompanyProfile): Bill {
   const now = new Date();
   const gstRate = Number(q.gstPercent) || 18;
 
-  const items: LineItem[] = q.items
-    .filter((it) => it.productName.trim() !== "" || (Number(it.amount) || 0) !== 0)
-    .map((it) => {
-      const amount = round2(Number(it.amount) || 0);
-      const discount = round2(Number(it.discount) || 0);
-      const qn = asNumber(it.qty);
-      // Pick qty/rate so that qty × rate === the gross amount, whatever the
-      // source text was; the discount carries through so the invoice's taxable
-      // (qty × rate − discount) equals the quoted net line. GST is then added.
-      const qty = qn && qn > 0 ? qn : 1;
-      const rate = round2(amount / qty);
-      return {
-        id: crypto.randomUUID(),
-        description: it.productName.trim(),
-        hsnSac: "",
-        qty,
-        unit: it.unit || "Nos",
-        rate,
-        discount,
-        gstRate,
-      };
-    });
+  // Turn one priced quote line into an invoice line. Pick qty/rate so that
+  // qty × rate === the gross amount, whatever the source text was; the discount
+  // carries through so the invoice's taxable (qty × rate − discount) equals the
+  // quoted net line. GST is then added on top. `label` names the line.
+  const toLineItem = (src: QuoteItem, label: string): LineItem => {
+    const amount = round2(Number(src.amount) || 0);
+    const discount = round2(Number(src.discount) || 0);
+    const qn = asNumber(src.qty);
+    const qty = qn && qn > 0 ? qn : 1;
+    const rate = round2(amount / qty);
+    return {
+      id: crypto.randomUUID(),
+      description: label,
+      hsnSac: "",
+      qty,
+      unit: src.unit || "Nos",
+      rate,
+      discount,
+      gstRate,
+    };
+  };
+
+  // Flatten the quotation: a heading item contributes one invoice line per
+  // sub-point (prefixed with the heading so its context survives the flattening,
+  // since an invoice has no grouping); an ordinary item contributes one line.
+  const items: LineItem[] = [];
+  for (const it of q.items) {
+    if (hasSubItems(it)) {
+      const heading = it.productName.trim();
+      for (const su of it.subItems!) {
+        if (su.productName.trim() === "" && (Number(su.amount) || 0) === 0) continue;
+        const sub = su.productName.trim();
+        const label = heading && sub ? `${heading} — ${sub}` : heading || sub;
+        items.push(toLineItem(su, label));
+      }
+      continue;
+    }
+    if (it.productName.trim() === "" && (Number(it.amount) || 0) === 0) continue;
+    items.push(toLineItem(it, it.productName.trim()));
+  }
 
   if ((Number(q.freight) || 0) > 0) {
     items.push({

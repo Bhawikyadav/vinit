@@ -17,7 +17,7 @@ import {
   Font,
   pdf,
 } from "@react-pdf/renderer";
-import { formatAmount, termLines } from "../quote";
+import { formatAmount, hasSubItems, termLines } from "../quote";
 import { getTemplate, contrastText, tint } from "../templates";
 import { namePdfStyle } from "../nameStyle";
 import type { CompanyProfile, Quote, QuoteTotals } from "../types";
@@ -128,6 +128,53 @@ function QItemsTable({ quote, totals, showUnit, showDiscount, showTotal, theme }
       </View>
       {/* Items */}
       {quote.items.map((it, i) => {
+        // A heading item with sub-points: a bold heading row (no price) then one
+        // indented, bulleted row per priced sub-point. Mirrors QuotePreview.
+        if (hasSubItems(it)) {
+          const headCells = [
+            { v: String(i + 1), w: pc(cols.sl), align: "center" as const },
+            { v: it.productName, w: pc(cols.name), align: "left" as const },
+            { v: "", w: pc(cols.qty), align: "center" as const },
+            ...(showUnit ? [{ v: "", w: pc(cols.unit), align: "center" as const }] : []),
+            { v: "", w: pc(cols.rate), align: "center" as const },
+            ...(showDiscount ? [{ v: "", w: pc(cols.disc), align: "right" as const }] : []),
+            { v: "", w: pc(cols.amount), align: "right" as const },
+          ];
+          const bg = theme.zebra ? theme.zebra[i % 2] : undefined;
+          return (
+            <View key={it.id}>
+              <View style={[s.row, { minHeight: 18 }, theme.rowLine ? { borderTopWidth: 1, borderTopColor: theme.rowLine } : {}, bg ? { backgroundColor: bg } : {}]}>
+                {headCells.map((c, ci) => (
+                  <Text key={ci} style={[{ padding: 4, fontSize: 8.5, fontWeight: "bold", width: c.w, textAlign: c.align }, cd(ci, headCells.length - 1)]}>
+                    {c.v}
+                  </Text>
+                ))}
+              </View>
+              {it.subItems!.map((su) => {
+                const sdisc = Number(su.discount) || 0;
+                const snet = Math.max(0, (Number(su.amount) || 0) - sdisc);
+                const cells = [
+                  { v: "", w: pc(cols.sl), align: "center" as const },
+                  { v: `•  ${su.productName}`, w: pc(cols.name), align: "left" as const },
+                  { v: su.qty, w: pc(cols.qty), align: "center" as const },
+                  ...(showUnit ? [{ v: su.unit, w: pc(cols.unit), align: "center" as const }] : []),
+                  { v: su.rate, w: pc(cols.rate), align: "center" as const },
+                  ...(showDiscount ? [{ v: sdisc ? formatAmount(sdisc) : "—", w: pc(cols.disc), align: "right" as const }] : []),
+                  { v: formatAmount(snet), w: pc(cols.amount), align: "right" as const },
+                ];
+                return (
+                  <View key={su.id} style={[s.row, { minHeight: 18 }, theme.rowLine ? { borderTopWidth: 1, borderTopColor: theme.rowLine } : {}]}>
+                    {cells.map((c, ci) => (
+                      <Text key={ci} style={[{ padding: 4, fontSize: 8.5, width: c.w, textAlign: c.align }, cd(ci, cells.length - 1)]}>
+                        {c.v}
+                      </Text>
+                    ))}
+                  </View>
+                );
+              })}
+            </View>
+          );
+        }
         const bg = theme.zebra ? theme.zebra[i % 2] : undefined;
         const disc = Number(it.discount) || 0;
         const net = Math.max(0, (Number(it.amount) || 0) - disc);

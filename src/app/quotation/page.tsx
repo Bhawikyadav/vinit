@@ -17,6 +17,8 @@ import {
   blankQuoteItem,
   computeQuote,
   formatAmount,
+  hasSubItems,
+  itemTotal,
   nextQuoteNo,
   quoteToBill,
 } from "@/lib/quote";
@@ -139,6 +141,103 @@ function UnitPicker({
   );
 }
 
+// Apply a patch to a line and re-derive its Amount when Qty and Rate are both
+// plain numbers (otherwise leave Amount for manual entry). Shared by main items
+// and sub-points so they auto-calc identically.
+function withAmount(next: QuoteItem, p: Partial<QuoteItem>): QuoteItem {
+  if ("qty" in p || "rate" in p) {
+    const q = asNumber(next.qty);
+    const r = asNumber(next.rate);
+    if (q !== null && r !== null) next.amount = round2(q * r);
+  }
+  return next;
+}
+
+// The priced fields for one line — name, qty, unit, rate, discount, amount.
+// Reused for an ordinary main item and for each sub-point under a heading, so
+// both edit identically. `onPatch` carries the auto-amount behaviour via the
+// caller's mutation (patchItem / patchSubItem).
+function LineFields({
+  item,
+  products,
+  unitOptions,
+  showUnit,
+  showDiscount,
+  onPatch,
+  nameLabel = "Product Name",
+  namePlaceholder = "Type to search saved products…",
+}: {
+  item: QuoteItem;
+  products: Product[];
+  unitOptions: string[];
+  showUnit: boolean;
+  showDiscount: boolean;
+  onPatch: (p: Partial<QuoteItem>) => void;
+  nameLabel?: string;
+  namePlaceholder?: string;
+}) {
+  const autoCalc = asNumber(item.qty) !== null && asNumber(item.rate) !== null;
+  const disc = Number(item.discount) || 0;
+  return (
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+      <div className="col-span-2 md:col-span-3">
+        <ProductAutocomplete
+          label={nameLabel}
+          value={item.productName}
+          products={products}
+          onNameChange={(v) => onPatch({ productName: v })}
+          onSelect={(p) => onPatch({ productName: p.name, unit: p.unit, rate: String(p.rate) })}
+          placeholder={namePlaceholder}
+        />
+      </div>
+      <Text label="Qty" value={item.qty} onChange={(v) => onPatch({ qty: v })} placeholder="e.g. 1 or As per requirement" />
+      {showUnit && (
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted">Unit</span>
+          <UnitPicker value={item.unit} options={unitOptions} onChange={(v) => onPatch({ unit: v })} />
+        </label>
+      )}
+      <Text label="Rate" value={item.rate} onChange={(v) => onPatch({ rate: v })} placeholder="e.g. 7600 or 750/mtr" />
+      {showDiscount && (
+        <Text
+          label="Disc (₹)"
+          type="number"
+          value={String(item.discount ?? 0)}
+          onChange={(v) => onPatch({ discount: Number(v) })}
+          placeholder="0"
+        />
+      )}
+      <div className="col-span-2 md:col-span-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted">
+            Amount (₹){" "}
+            {autoCalc ? (
+              <span className="font-normal text-faint">· auto Qty × Rate</span>
+            ) : (
+              <span className="font-normal text-faint">· enter manually</span>
+            )}
+          </span>
+          <input
+            type="number"
+            value={String(item.amount)}
+            onChange={(e) => onPatch({ amount: Number(e.target.value) })}
+            className={inputCls}
+          />
+          {showDiscount && disc > 0 ? (
+            <span className="mt-0.5 block text-[11px] leading-tight text-faint">
+              − ₹{formatAmount(disc)} disc ={" "}
+              <span className="font-medium text-ink">
+                ₹{formatAmount(Math.max(0, (Number(item.amount) || 0) - disc))}
+              </span>{" "}
+              net
+            </span>
+          ) : null}
+        </label>
+      </div>
+    </div>
+  );
+}
+
 function QuotationInner() {
   const params = useSearchParams();
   const router = useRouter();
@@ -209,23 +308,43 @@ function QuotationInner() {
   const patchItem = (id: string, p: Partial<QuoteItem>) =>
     setQuote({
       ...quote,
-      items: quote.items.map((it) => {
-        if (it.id !== id) return it;
-        const next = { ...it, ...p };
-        // Auto-fill Amount when both Qty and Rate are plain numbers; leave it
-        // for manual entry when either is free text ("750/mtr", "As per…").
-        if ("qty" in p || "rate" in p) {
-          const q = asNumber(next.qty);
-          const r = asNumber(next.rate);
-          if (q !== null && r !== null) next.amount = round2(q * r);
-        }
-        return next;
-      }),
+      items: quote.items.map((it) => (it.id === id ? withAmount({ ...it, ...p }, p) : it)),
     });
 
   const addItem = () => setQuote({ ...quote, items: [...quote.items, blankQuoteItem()] });
   const removeItem = (id: string) =>
     setQuote({ ...quote, items: quote.items.filter((it) => it.id !== id) });
+
+  // Sub-points: turn an item into a heading with priced sub-lines (and back,
+  // by removing them). Each sub-point edits exactly like a main item.
+  const addSubItem = (id: string) =>
+    setQuote({
+      ...quote,
+      items: quote.items.map((it) =>
+        it.id === id ? { ...it, subItems: [...(it.subItems ?? []), blankQuoteItem()] } : it,
+      ),
+    });
+  const patchSubItem = (id: string, subId: string, p: Partial<QuoteItem>) =>
+    setQuote({
+      ...quote,
+      items: quote.items.map((it) =>
+        it.id === id
+          ? {
+              ...it,
+              subItems: (it.subItems ?? []).map((su) =>
+                su.id === subId ? withAmount({ ...su, ...p }, p) : su,
+              ),
+            }
+          : it,
+      ),
+    });
+  const removeSubItem = (id: string, subId: string) =>
+    setQuote({
+      ...quote,
+      items: quote.items.map((it) =>
+        it.id === id ? { ...it, subItems: (it.subItems ?? []).filter((su) => su.id !== subId) } : it,
+      ),
+    });
 
   // Extra charges — editable total-box lines (Transport, Packing, …), mirroring
   // the invoice. Added to the quotation total; a minus amount is a deduction.
@@ -362,11 +481,13 @@ function QuotationInner() {
             </div>
             <div className="space-y-3">
               {quote.items.map((it, i) => {
-                const autoCalc = asNumber(it.qty) !== null && asNumber(it.rate) !== null;
+                const group = hasSubItems(it);
                 return (
                   <div key={it.id} className="rounded-xl border border-hair p-3">
                     <div className="mb-2 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-faint">Item {i + 1}</span>
+                      <span className="text-xs font-semibold text-faint">
+                        {group ? `Main point ${i + 1}` : `Item ${i + 1}`}
+                      </span>
                       {quote.items.length > 1 && (
                         <button
                           className="text-xs font-medium text-neg hover:underline"
@@ -376,63 +497,72 @@ function QuotationInner() {
                         </button>
                       )}
                     </div>
-                    <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-                      <div className="col-span-2 md:col-span-3">
-                        <ProductAutocomplete
-                          label="Product Name"
-                          value={it.productName}
-                          products={products}
-                          onNameChange={(v) => patchItem(it.id, { productName: v })}
-                          onSelect={(p) =>
-                            patchItem(it.id, { productName: p.name, unit: p.unit, rate: String(p.rate) })
-                          }
-                          placeholder="Type to search saved products…"
-                        />
+
+                    {group ? (
+                      // Heading only — its sub-points carry the prices.
+                      <ProductAutocomplete
+                        label="Main point (heading)"
+                        value={it.productName}
+                        products={products}
+                        onNameChange={(v) => patchItem(it.id, { productName: v })}
+                        onSelect={(p) => patchItem(it.id, { productName: p.name })}
+                        placeholder="e.g. Jockey Pump"
+                      />
+                    ) : (
+                      <LineFields
+                        item={it}
+                        products={products}
+                        unitOptions={unitOptions}
+                        showUnit={profile.quote.showUnit}
+                        showDiscount={profile.quote.showDiscount}
+                        onPatch={(p) => patchItem(it.id, p)}
+                      />
+                    )}
+
+                    {/* Sub-points */}
+                    {group && (
+                      <div className="mt-3 space-y-2 rounded-lg bg-surface-2/60 p-2">
+                        {it.subItems!.map((su, j) => (
+                          <div key={su.id} className="rounded-lg border border-hair bg-surface p-2">
+                            <div className="mb-1.5 flex items-center justify-between">
+                              <span className="text-[11px] font-semibold text-faint">Sub-point {j + 1}</span>
+                              <button
+                                className="text-[11px] font-medium text-neg hover:underline"
+                                onClick={() => removeSubItem(it.id, su.id)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            <LineFields
+                              item={su}
+                              products={products}
+                              unitOptions={unitOptions}
+                              showUnit={profile.quote.showUnit}
+                              showDiscount={profile.quote.showDiscount}
+                              onPatch={(p) => patchSubItem(it.id, su.id, p)}
+                              nameLabel="Sub-point name"
+                              namePlaceholder="e.g. Mechanical changes"
+                            />
+                          </div>
+                        ))}
                       </div>
-                      <Text label="Qty" value={it.qty} onChange={(v) => patchItem(it.id, { qty: v })} placeholder="e.g. 20 or As per requirement" />
-                      {profile.quote.showUnit && (
-                        <label className="block">
-                          <span className="mb-1 block text-xs font-medium text-muted">Unit</span>
-                          <UnitPicker value={it.unit} options={unitOptions} onChange={(v) => patchItem(it.id, { unit: v })} />
-                        </label>
-                      )}
-                      <Text label="Rate" value={it.rate} onChange={(v) => patchItem(it.id, { rate: v })} placeholder="e.g. 7600 or 750/mtr" />
-                      {profile.quote.showDiscount && (
-                        <Text
-                          label="Disc (₹)"
-                          type="number"
-                          value={String(it.discount ?? 0)}
-                          onChange={(v) => patchItem(it.id, { discount: Number(v) })}
-                          placeholder="0"
-                        />
-                      )}
-                      <div className="col-span-2 md:col-span-3">
-                        <label className="block">
-                          <span className="mb-1 block text-xs font-medium text-muted">
-                            Amount (₹){" "}
-                            {autoCalc ? (
-                              <span className="font-normal text-faint">· auto Qty × Rate</span>
-                            ) : (
-                              <span className="font-normal text-faint">· enter manually</span>
-                            )}
+                    )}
+
+                    <div className="mt-2 flex items-center justify-between">
+                      <button
+                        className="text-xs font-medium text-accent hover:underline"
+                        onClick={() => addSubItem(it.id)}
+                      >
+                        + Add sub-point
+                      </button>
+                      {group && (
+                        <span className="text-xs text-muted">
+                          Group total{" "}
+                          <span className="font-semibold tabular-nums text-ink">
+                            ₹ {formatAmount(itemTotal(it))}
                           </span>
-                          <input
-                            type="number"
-                            value={String(it.amount)}
-                            onChange={(e) => patchItem(it.id, { amount: Number(e.target.value) })}
-                            className={inputCls}
-                          />
-                          {profile.quote.showDiscount && (Number(it.discount) || 0) > 0 ? (
-                            <span className="mt-0.5 block text-[11px] leading-tight text-faint">
-                              − ₹{formatAmount(Number(it.discount) || 0)} disc ={" "}
-                              <span className="font-medium text-ink">
-                                ₹{formatAmount(Math.max(0, (Number(it.amount) || 0) - (Number(it.discount) || 0)))}
-                              </span>{" "}
-                              net
-                            </span>
-                          ) : null}
-                        </label>
-                      </div>
+                        </span>
+                      )}
                     </div>
                   </div>
                 );

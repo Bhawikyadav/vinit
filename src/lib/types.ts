@@ -214,6 +214,14 @@ export interface QuoteItem {
   rate: string; // free text: "7600" or "750/mtr"
   discount?: number; // flat ₹ off this line, subtracted from `amount` (optional; absent/0 = none)
   amount: number; // ₹ gross for this line (pre-GST, before the discount above)
+  // Optional sub-points: a main item (e.g. "JOCKEY PUMP") can act as a group
+  // heading with its own priced sub-lines ("Mechanical changes", "Bush change",
+  // …), each carrying its own qty/rate/amount — like the nested rows on a
+  // service quotation. ONE LEVEL ONLY: a sub-item never has its own subItems.
+  // When present and non-empty, the parent's own qty/rate/amount are ignored:
+  // the parent is just a heading and its line total is the sum of its subItems.
+  // Absent/empty = an ordinary single-line item (older quotes stay valid).
+  subItems?: QuoteItem[];
 }
 
 export interface Quote {

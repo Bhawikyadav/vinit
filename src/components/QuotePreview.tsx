@@ -3,7 +3,8 @@
 // sidebar / premium. A quotation shows NO GST in the line math — the total is
 // the pre-tax figure; GST is only noted in the terms.
 
-import { formatAmount, termLines } from "@/lib/quote";
+import { Fragment } from "react";
+import { formatAmount, hasSubItems, termLines } from "@/lib/quote";
 import { getTemplate, contrastText, tint } from "@/lib/templates";
 import { nameCss } from "@/lib/nameStyle";
 import type { CompanyProfile, Quote, QuoteTotals } from "@/lib/types";
@@ -70,6 +71,38 @@ function QItemsTable({ quote, totals, showUnit, showDiscount, showTotal, theme }
           </tr>
         ) : (
           quote.items.map((it, i) => {
+            // A heading item with sub-points: a bold heading row (no price) then
+            // one indented, bulleted row per priced sub-point.
+            if (hasSubItems(it)) {
+              return (
+                <Fragment key={it.id}>
+                  <tr className="align-top" style={{ backgroundColor: theme.zebra ? theme.zebra[i % 2] : undefined }}>
+                    <td className="p-1 text-center" style={tdStyle}>{i + 1}</td>
+                    <td className="p-1 font-bold" style={tdStyle}>{it.productName}</td>
+                    <td className="p-1" style={tdStyle} />
+                    {showUnit && <td className="p-1" style={tdStyle} />}
+                    <td className="p-1" style={tdStyle} />
+                    {showDiscount && <td className="p-1" style={tdStyle} />}
+                    <td className="p-1" style={tdStyle} />
+                  </tr>
+                  {it.subItems!.map((su) => {
+                    const sdisc = Number(su.discount) || 0;
+                    const snet = Math.max(0, (Number(su.amount) || 0) - sdisc);
+                    return (
+                      <tr key={su.id} className="align-top">
+                        <td className="p-1 text-center" style={tdStyle} />
+                        <td className="p-1 pl-3" style={tdStyle}>• {su.productName}</td>
+                        <td className="p-1 text-center" style={tdStyle}>{su.qty}</td>
+                        {showUnit && <td className="p-1 text-center" style={tdStyle}>{su.unit}</td>}
+                        <td className="p-1 text-center" style={tdStyle}>{su.rate}</td>
+                        {showDiscount && <td className="p-1 text-right" style={tdStyle}>{sdisc ? formatAmount(sdisc) : "—"}</td>}
+                        <td className="p-1 text-right" style={tdStyle}>{formatAmount(snet)}</td>
+                      </tr>
+                    );
+                  })}
+                </Fragment>
+              );
+            }
             const disc = Number(it.discount) || 0;
             const net = Math.max(0, (Number(it.amount) || 0) - disc);
             return (
