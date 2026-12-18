@@ -21,6 +21,7 @@ import { formatAmount, hasSubItems, termLines } from "../quote";
 import { getTemplate, contrastText, tint } from "../templates";
 import { namePdfStyle } from "../nameStyle";
 import type { CompanyProfile, Quote, QuoteTotals } from "../types";
+import { quoteOffices } from "../types";
 
 // Roboto includes the ₹ (U+20B9) glyph; the default Helvetica does not.
 Font.register({
@@ -280,11 +281,12 @@ function QBank({ profile }: { profile: CompanyProfile }) {
 // classic quotation letterhead. `color`/`opacity` keep each header's palette.
 function HeaderSellerLines({ profile, color, opacity }: { profile: CompanyProfile; color: string; opacity?: number }) {
   const st = { fontSize: 7.5, color, opacity };
+  const offices = quoteOffices(profile);
   return (
     <View style={{ marginTop: 2 }}>
       {profile.gstin ? <Text style={st}>GSTIN: {profile.gstin}</Text> : null}
-      <Text style={st}>{profile.regOffice}</Text>
-      {profile.branchOffice ? <Text style={st}>{profile.branchOffice}</Text> : null}
+      {offices.reg ? <Text style={st}>{profile.regOffice}</Text> : null}
+      {offices.work ? <Text style={st}>{profile.branchOffice}</Text> : null}
       <Text style={st}>Phone {profile.phone} · Email {profile.email}</Text>
     </View>
   );
@@ -303,8 +305,8 @@ function ClassicQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
       ) : null}
       <Text style={{ fontSize: 22, lineHeight: 1.2, fontWeight: "bold", color: accent, textAlign: "center", ...namePdfStyle(profile.quote.name) }}>{profile.name}</Text>
       <Text style={{ fontSize: 10, fontWeight: "bold", textAlign: "center", color: DARK, marginBottom: 2 }}>{profile.tagline}</Text>
-      <Text style={{ fontSize: 8, textAlign: "center", color: MUTED }}>Work Office: {profile.branchOffice}</Text>
-      <Text style={{ fontSize: 8, textAlign: "center", color: MUTED }}>Reg. Office: {profile.regOffice}</Text>
+      {quoteOffices(profile).work ? <Text style={{ fontSize: 8, textAlign: "center", color: MUTED }}>Work Office: {profile.branchOffice}</Text> : null}
+      {quoteOffices(profile).reg ? <Text style={{ fontSize: 8, textAlign: "center", color: MUTED }}>Reg. Office: {profile.regOffice}</Text> : null}
       <View style={{ borderBottomWidth: 1, borderColor: GREY, marginVertical: 3 }} />
       <Text style={{ fontSize: 8, textAlign: "center", color: MUTED }}>Ph: {profile.phone}    Email: {profile.email}</Text>
 
@@ -443,7 +445,8 @@ function MinimalQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
           <Text style={label}>From</Text>
           <Text style={s.bold}>{profile.name}</Text>
           {profile.gstin ? <Text style={{ color: GREY }}>GSTIN: {profile.gstin}</Text> : null}
-          <Text style={{ color: GREY }}>{profile.regOffice}</Text>
+          {quoteOffices(profile).work ? <Text style={{ color: GREY }}>{profile.branchOffice}</Text> : null}
+          {quoteOffices(profile).reg ? <Text style={{ color: GREY }}>{profile.regOffice}</Text> : null}
           <Text style={{ color: GREY }}>{profile.phone}</Text>
           <Text style={{ color: GREY }}>{profile.email}</Text>
         </View>
@@ -519,9 +522,9 @@ function SidebarQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
             <Text style={{ color: onAccent, fontSize: 8 }}>{profile.gstin}</Text>
           </>
         ) : null}
-        <Text style={railLabel}>Office</Text>
-        <Text style={{ color: onAccent, fontSize: 8 }}>{profile.branchOffice}</Text>
-        <Text style={{ color: onAccent, fontSize: 8, marginTop: 2 }}>{profile.regOffice}</Text>
+        {quoteOffices(profile).work || quoteOffices(profile).reg ? <Text style={railLabel}>Office</Text> : null}
+        {quoteOffices(profile).work ? <Text style={{ color: onAccent, fontSize: 8 }}>{profile.branchOffice}</Text> : null}
+        {quoteOffices(profile).reg ? <Text style={{ color: onAccent, fontSize: 8, marginTop: 2 }}>{profile.regOffice}</Text> : null}
         <Text style={railLabel}>Contact</Text>
         <Text style={{ color: onAccent, fontSize: 8 }}>{profile.phone}</Text>
         <Text style={{ color: onAccent, fontSize: 8 }}>{profile.email}</Text>
