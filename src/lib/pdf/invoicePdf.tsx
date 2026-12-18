@@ -22,6 +22,7 @@ import { stateLabel } from "../states";
 import { getTemplate, contrastText, tint } from "../templates";
 import { colWidths } from "../invoiceColumns";
 import { namePdfStyle } from "../nameStyle";
+import { buildInvoiceEmbed } from "../invoiceImport";
 import { partyAddress } from "../types";
 import type { Bill, BillTotals, CompanyProfile, LineItem, ItemTotals } from "../types";
 
@@ -822,8 +823,16 @@ function InvoiceDocument({ bill, totals, profile }: { bill: Bill; totals: BillTo
     meta: metaItems(bill),
     tax: taxRows(totals),
   };
+  const embed = buildInvoiceEmbed(bill);
+  // An exact, machine-readable copy of the bill, tucked into the PDF's /Keywords
+  // metadata so re-importing this PDF is a lossless round-trip instead of a text
+  // guess (see src/lib/invoiceImport.ts, Reader 0).
+  // NOTE: @react-pdf 4.x reads this from a prop misspelled `keyboards`, not
+  // `keywords`; we pass BOTH so it lands in /Keywords whether the bug is present
+  // or later fixed. Keywords is viewer-invisible, so the Subject stays clean.
+  const embedProps = { keywords: embed, keyboards: embed } as Record<string, string>;
   return (
-    <Document title={`Invoice ${bill.invoiceNo}`}>
+    <Document title={`Invoice ${bill.invoiceNo}`} {...embedProps}>
       {spec.id === "banner" ? (
         <BannerInvoice {...ctx} />
       ) : spec.id === "minimal" ? (

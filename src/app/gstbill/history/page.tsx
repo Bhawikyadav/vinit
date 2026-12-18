@@ -18,6 +18,8 @@ import {
   getProfile,
 } from "@/lib/storage";
 import DuplicateTemplateDialog from "@/components/DuplicateTemplateDialog";
+import ImportInvoiceModal from "@/components/ImportInvoiceModal";
+import { stashImport, type ImportResult } from "@/lib/invoiceImport";
 import type { Bill } from "@/lib/types";
 
 export default function HistoryPage() {
@@ -26,8 +28,17 @@ export default function HistoryPage() {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
   const [dupTarget, setDupTarget] = useState<Bill | null>(null);
+  const [showImportPdf, setShowImportPdf] = useState(false);
+  const [ownGstin, setOwnGstin] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+
+  // Hand a parsed PDF import to the editor: stash it and open a new invoice that
+  // consumes it (same ?import=1 path the editor's own Import button feeds).
+  const onPdfImported = (r: ImportResult) => {
+    stashImport(r);
+    router.push("/gstbill?import=1");
+  };
 
   // Open a bill in the editor. Used by both the "Open" action and the
   // whole-card / whole-row click (so the entire card is a hit target).
@@ -59,6 +70,8 @@ export default function HistoryPage() {
         setBills(data);
         setLoading(false);
       }
+      // Our own GSTIN tells the PDF importer which party is the buyer.
+      getProfile().then((p) => active && setOwnGstin(p.gstin)).catch(() => {});
     })();
     return () => {
       active = false;
@@ -158,8 +171,10 @@ export default function HistoryPage() {
         }
       />
 
-      {/* Toolbar: search + data management */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      {/* Toolbar: search on the left; actions grouped on the right. The primary
+          "Import invoice" action is set apart from the quieter Export / Import
+          backup data utilities by a hairline divider. */}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <Input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -167,8 +182,13 @@ export default function HistoryPage() {
           className="min-w-[12rem] flex-1 sm:max-w-md"
           aria-label="Search invoices"
         />
-        <Button variant="secondary" size="sm" onClick={exportBackup}>Export</Button>
-        <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>Import</Button>
+        {/* Grouped so the actions wrap together instead of orphaning one button. */}
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <Button variant="secondary" size="sm" onClick={() => setShowImportPdf(true)}>Import invoice</Button>
+          <span className="mx-1 hidden h-5 w-px self-center bg-hair sm:block" aria-hidden />
+          <Button variant="ghost" size="sm" onClick={exportBackup}>Export</Button>
+          <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>Import backup</Button>
+        </div>
         <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={onImport} />
       </div>
 
@@ -294,6 +314,14 @@ export default function HistoryPage() {
           onUseCurrent={() => duplicate(dupTarget, true)}
           onKeepOriginal={() => duplicate(dupTarget, false)}
           onCancel={() => setDupTarget(null)}
+        />
+      )}
+
+      {showImportPdf && (
+        <ImportInvoiceModal
+          ownGstin={ownGstin}
+          onImported={onPdfImported}
+          onClose={() => setShowImportPdf(false)}
         />
       )}
     </>

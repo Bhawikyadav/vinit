@@ -50,6 +50,8 @@ export const DEFAULT_PROFILE: CompanyProfile = {
     showTotal: true,
     showSignature: true,
     showBankDetails: false,
+    showWorkOffice: true,
+    showRegOffice: true,
     name: { fontSize: 0, fontWeight: 0, italic: false },
   },
 };
@@ -102,6 +104,8 @@ export const VM_PROFILE: CompanyProfile = {
     showTotal: true,
     showSignature: true,
     showBankDetails: false,
+    showWorkOffice: true,
+    showRegOffice: true,
     name: { fontSize: 0, fontWeight: 0, italic: false },
   },
 };
