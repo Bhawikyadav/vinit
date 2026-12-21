@@ -8,6 +8,7 @@ import { formatAmount, hasSubItems, termLines } from "@/lib/quote";
 import { getTemplate, contrastText, tint } from "@/lib/templates";
 import { nameCss } from "@/lib/nameStyle";
 import type { CompanyProfile, Quote, QuoteTotals } from "@/lib/types";
+import { quoteOffices } from "@/lib/types";
 
 const DARK = "#111827";
 const SLATE = "#1f2937";
@@ -199,11 +200,12 @@ const logoEl = (profile: CompanyProfile, cls: string) =>
 // quotation letterhead prints so the buyer can see the GSTIN, address and contact.
 // `cls` sets the colour/scale so each header keeps its palette (on-accent vs. on-dark).
 function HeaderSellerLines({ profile, cls }: { profile: CompanyProfile; cls: string }) {
+  const offices = quoteOffices(profile);
   return (
     <div className={`mt-1 ${cls}`}>
       {profile.gstin && <p>GSTIN: {profile.gstin}</p>}
-      <p>{profile.regOffice}</p>
-      {profile.branchOffice && <p>{profile.branchOffice}</p>}
+      {offices.reg && <p>{profile.regOffice}</p>}
+      {offices.work && <p>{profile.branchOffice}</p>}
       <p>Phone {profile.phone} · Email {profile.email}</p>
     </div>
   );
@@ -216,8 +218,8 @@ function ClassicQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
       {logoEl(profile, "mx-auto mb-1 h-14 object-contain")}
       <h1 className="text-center text-2xl font-bold" style={{ color: accent, ...nameCss(profile.quote.name) }}>{profile.name}</h1>
       <p className="text-center text-xs font-semibold text-gray-900">{profile.tagline}</p>
-      <p className="mt-1 text-center text-[10px] text-gray-700">Work Office: {profile.branchOffice}</p>
-      <p className="text-center text-[10px] text-gray-700">Reg. Office: {profile.regOffice}</p>
+      {quoteOffices(profile).work && <p className="mt-1 text-center text-[10px] text-gray-700">Work Office: {profile.branchOffice}</p>}
+      {quoteOffices(profile).reg && <p className="text-center text-[10px] text-gray-700">Reg. Office: {profile.regOffice}</p>}
       <div className="my-1 border-t border-gray-400" />
       <p className="text-center text-[10px] text-gray-700">Ph: {profile.phone} &nbsp;&nbsp; Email: {profile.email}</p>
 
@@ -331,7 +333,8 @@ function MinimalQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
           <p className={labelCls}>From</p>
           <p className="font-semibold">{profile.name}</p>
           {profile.gstin && <p className="text-gray-500">GSTIN: {profile.gstin}</p>}
-          <p className="text-gray-500">{profile.regOffice}</p>
+          {quoteOffices(profile).work && <p className="text-gray-500">{profile.branchOffice}</p>}
+          {quoteOffices(profile).reg && <p className="text-gray-500">{profile.regOffice}</p>}
           <p className="text-gray-500">{profile.phone}</p>
           <p className="text-gray-500">{profile.email}</p>
         </div>
@@ -389,9 +392,9 @@ function SidebarQuote({ quote, totals, profile, accent, terms, showUnit }: QCtx)
             <p className="text-[10px]">{profile.gstin}</p>
           </>
         )}
-        <p className={railLabel}>Office</p>
-        <p className="text-[10px]">{profile.branchOffice}</p>
-        <p className="mt-0.5 text-[10px]">{profile.regOffice}</p>
+        {(quoteOffices(profile).work || quoteOffices(profile).reg) && <p className={railLabel}>Office</p>}
+        {quoteOffices(profile).work && <p className="text-[10px]">{profile.branchOffice}</p>}
+        {quoteOffices(profile).reg && <p className="mt-0.5 text-[10px]">{profile.regOffice}</p>}
         <p className={railLabel}>Contact</p>
         <p className="text-[10px]">{profile.phone}</p>
         <p className="text-[10px]">{profile.email}</p>

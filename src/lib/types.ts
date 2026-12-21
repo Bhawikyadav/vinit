@@ -35,6 +35,12 @@ export interface QuoteDisplay {
   showTotal: boolean; // the grand Total row at the foot of the items table
   showSignature: boolean; // the uploaded signature / stamp image
   showBankDetails: boolean; // print the Bank Details block (off by default)
+  // Which office address lines appear in the quotation letterhead. A company may
+  // want to print only its Work (branch) office, only its Registered office, or
+  // both. Default: both. An office that is blank in the profile never prints,
+  // regardless of the toggle.
+  showWorkOffice: boolean; // the "Work Office" (branchOffice) line
+  showRegOffice: boolean; // the "Reg. Office" (regOffice) line
   name: NameStyle; // company-name heading styling on the quotation
 }
 
@@ -194,6 +200,17 @@ export function emptyParty(): Party {
 // break shows; empty lines are dropped so a one-line address stays one line.
 export function partyAddress(p: Party): string {
   return [p.address, p.addressLine2].filter(Boolean).join("\n");
+}
+
+// Which office address lines a quotation letterhead should print. Combines the
+// per-document toggles (quote.showWorkOffice / showRegOffice) with the profile
+// content, so an office that is blank never prints even when its toggle is on.
+// Shared by the on-screen preview and the PDF so both stay in step.
+export function quoteOffices(p: CompanyProfile): { work: boolean; reg: boolean } {
+  return {
+    work: p.quote.showWorkOffice && !!p.branchOffice.trim(),
+    reg: p.quote.showRegOffice && !!p.regOffice.trim(),
+  };
 }
 
 // ---------------------------------------------------------------------------

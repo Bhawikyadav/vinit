@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/ui/PageHeader";
 import Button, { buttonStyles } from "@/components/ui/Button";
@@ -11,6 +11,7 @@ import InvoicePreviewMobile from "@/components/InvoicePreviewMobile";
 import PartyAutocomplete from "@/components/PartyAutocomplete";
 import ProductAutocomplete from "@/components/ProductAutocomplete";
 import EwayBillModal from "@/components/eway/EwayBillModal";
+import ImportInvoiceModal from "@/components/ImportInvoiceModal";
 import GstinLookupButton from "@/components/GstinLookupButton";
 import PincodeField from "@/components/PincodeField";
 import HsnInput from "@/components/HsnInput";
@@ -21,6 +22,7 @@ import type { PincodeResult } from "@/lib/pincode";
 import { addToDate, formatFollowDate, relativeDayLabel, followUpUrgency } from "@/lib/followup";
 import { STATES } from "@/lib/states";
 import { getAllBills, getBill, saveBill, getProfile, isCloud } from "@/lib/storage";
+import { applyImportToBill, takeImport, type ImportResult } from "@/lib/invoiceImport";
 import { getAllCustomers, rememberParty } from "@/lib/customerStorage";
 import { getAllProducts } from "@/lib/productStorage";
 import {
@@ -144,6 +146,10 @@ function StateSelect({
 function GstBillInner() {
   const params = useSearchParams();
   const editId = params.get("id");
+  // Arrived from another page's "Import" action: a parsed result is waiting in
+  // sessionStorage (see src/lib/invoiceImport.ts). In-editor imports go through
+  // the modal callback instead; both funnel into the same merge + banner.
+  const wantImport = params.get("import") === "1";
 
   const [bill, setBill] = useState<Bill | null>(null);
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
@@ -153,8 +159,19 @@ function GstBillInner() {
   const [busy, setBusy] = useState(false);
   const [showFull, setShowFull] = useState(false);
   const [showEway, setShowEway] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  // Summary of the most recent import, shown as a "check these" banner over the
+  // form. Cleared when dismissed. null = no import in play.
+  const [importInfo, setImportInfo] = useState<
+    { filled: string[]; warnings: string[]; sourceName: string } | null
+  >(null);
   // Which date the follow-up quick-offsets count from (invoice date or due date).
   const [remindBase, setRemindBase] = useState<"invoice" | "due">("invoice");
+  // takeImport() is one-shot (it clears sessionStorage on read). React Strict Mode
+  // runs the load effect twice in dev, so without this guard the second run would
+  // find nothing and overwrite the imported bill with a blank. Consume the import
+  // exactly once per mount.
+  const importHandledRef = useRef(false);
 
   // Load the saved-customer directory in the background (for the name
   // autocomplete). A failure here must never block the form, so it's best-effort.
@@ -176,14 +193,26 @@ function GstBillInner() {
         }
       }
       const all = await getAllBills();
-      setBill(
-        blankBill(
-          nextInvoiceNo(all.map((b) => b.invoiceNo), new Date(), prof.invoicePrefix),
-          prof,
-        ),
+      const blank = blankBill(
+        nextInvoiceNo(all.map((b) => b.invoiceNo), new Date(), prof.invoicePrefix),
+        prof,
       );
+      // Entry from another page via ?import=1: consume the stashed result and
+      // merge it over the fresh blank bill (fill only what was detected). Guarded
+      // so Strict Mode's second effect run (dev) can't re-consume and wipe it.
+      if (wantImport) {
+        if (importHandledRef.current) return; // already imported on the first run
+        importHandledRef.current = true;
+        const r = takeImport();
+        if (r) {
+          setBill(applyImportToBill(blank, r));
+          setImportInfo({ filled: r.filled, warnings: r.warnings, sourceName: r.sourceName });
+          return;
+        }
+      }
+      setBill(blank);
     })();
-  }, [editId]);
+  }, [editId, wantImport]);
 
   const totals = useMemo(
     () => (bill ? computeBill(bill, profile?.stateCode) : null),
@@ -217,6 +246,19 @@ function GstBillInner() {
       stateCode: r.stateCode || cur.stateCode,
       ...(cur.address.trim() ? {} : { address: line }),
     });
+  };
+  // Apply a parsed import (from the in-editor modal) to a FRESH blank bill, so
+  // importing always starts a clean new invoice with a new number and never
+  // clobbers a half-typed one by accident. Only detected fields are filled.
+  const handleImported = async (r: ImportResult) => {
+    const all = await getAllBills();
+    const blank = blankBill(
+      nextInvoiceNo(all.map((b) => b.invoiceNo), new Date(), profile.invoicePrefix),
+      profile,
+    );
+    setBill(applyImportToBill(blank, r));
+    setImportInfo({ filled: r.filled, warnings: r.warnings, sourceName: r.sourceName });
+    setStatus("");
   };
   const patchItem = (id: string, p: Partial<LineItem>) =>
     setBill({ ...bill, items: bill.items.map((it) => (it.id === id ? { ...it, ...p } : it)) });
@@ -295,6 +337,9 @@ function GstBillInner() {
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={save} disabled={busy}>Save</Button>
+            {!editId && (
+              <Button variant="secondary" size="sm" onClick={() => setShowImport(true)} disabled={busy}>Import invoice</Button>
+            )}
             <Button variant="secondary" size="sm" onClick={() => setShowEway(true)} disabled={busy}>E-way bill</Button>
             <Button variant="primary" size="sm" onClick={downloadPdf} disabled={busy}>Download PDF</Button>
           </>
@@ -302,6 +347,45 @@ function GstBillInner() {
       />
 
       {status && <p className={`-mt-1 mb-4 text-sm ${statusTone}`}>{status}</p>}
+
+      {importInfo && (
+        <div className="no-print mb-4 rounded-2xl border border-hair bg-accent-weak p-3.5 shadow-card">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink">
+                Imported from{" "}
+                <span className="font-normal text-muted">{importInfo.sourceName}</span>
+              </p>
+              {importInfo.filled.length > 0 ? (
+                <p className="mt-0.5 text-xs text-muted">
+                  Filled in: {importInfo.filled.join(" · ")}.{" "}
+                  <span className="font-medium text-ink">Please check every field before saving.</span>
+                </p>
+              ) : (
+                <p className="mt-0.5 text-xs text-muted">
+                  Nothing could be read automatically — fill the invoice in by hand.
+                </p>
+              )}
+              {importInfo.warnings.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {importInfo.warnings.map((w, i) => (
+                    <li key={i} className="text-[11px] text-muted">• {w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <button
+              onClick={() => setImportInfo(null)}
+              aria-label="Dismiss"
+              className="shrink-0 rounded-lg p-1 text-muted hover:bg-surface hover:text-ink"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* ---------- FORM ---------- */}
@@ -710,6 +794,15 @@ function GstBillInner() {
           profile={profile}
           onClose={() => setShowEway(false)}
           onStatus={setStatus}
+        />
+      )}
+
+      {/* Import invoice from a PDF (Reader A) */}
+      {showImport && (
+        <ImportInvoiceModal
+          ownGstin={profile.gstin}
+          onImported={handleImported}
+          onClose={() => setShowImport(false)}
         />
       )}
     </>

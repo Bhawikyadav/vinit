@@ -469,6 +469,18 @@ export default function SettingsPage() {
                       checked={profile.quote.showBankDetails}
                       onChange={(v) => patchQuote({ showBankDetails: v })}
                     />
+                    <Toggle
+                      label="Work Office address"
+                      hint="The “Work Office” line in the letterhead"
+                      checked={profile.quote.showWorkOffice}
+                      onChange={(v) => patchQuote({ showWorkOffice: v })}
+                    />
+                    <Toggle
+                      label="Registered Office address"
+                      hint="The “Reg. Office” line in the letterhead"
+                      checked={profile.quote.showRegOffice}
+                      onChange={(v) => patchQuote({ showRegOffice: v })}
+                    />
                   </div>
                 </div>
               </div>
